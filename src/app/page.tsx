@@ -1,0 +1,57 @@
+export default function Home() {
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-6 py-16">
+      <p className="text-sm font-medium text-accent">bear-swap</p>
+      <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance">
+        Swap a discussion or lab section with people who want yours
+      </h1>
+      <p className="mt-4 text-lg leading-8 text-muted">
+        When a section is full, the usual fix is a chat thread: you have one
+        time, you want another, and you hope someone answers. A two-person
+        trade is easy to spot. A three-person rotation is not, and nothing
+        stops two trades from claiming the same seat.
+      </p>
+
+      <section className="mt-12" aria-labelledby="matching-heading">
+        <h2 id="matching-heading" className="text-lg font-semibold">
+          How a match gets picked
+        </h2>
+        <p className="mt-3 leading-7 text-muted">
+          Each listing is a directed edge from the section you have to a
+          section you would take. The matcher looks for short cycles in that
+          graph, then keeps a set that does not reuse a listing.
+        </p>
+        <ul className="mt-4 list-disc space-y-2 pl-5 leading-7">
+          <li>
+            A 2-cycle is a mutual swap: you want their section, they want
+            yours.
+          </li>
+          <li>A 3-cycle is a rotation: A wants B, B wants C, and C wants A.</li>
+          <li>
+            Selection is disjoint. Once a listing is in a chosen cycle, it is
+            not used again.
+          </li>
+        </ul>
+        <pre className="mt-6 overflow-x-auto rounded-md bg-panel px-4 py-3 font-mono text-sm leading-6">
+          {`Alice  disc 101 → 102
+Bob    disc 102 → 103
+Cara   disc 103 → 101`}
+        </pre>
+        <p className="mt-3 leading-7 text-muted">
+          That graph is one rotation. All three move, and nobody is left
+          holding two seats.
+        </p>
+      </section>
+
+      <section className="mt-12" aria-labelledby="status-heading">
+        <h2 id="status-heading" className="text-lg font-semibold">
+          Where this is
+        </h2>
+        <p className="mt-3 leading-7 text-muted">
+          This version is the app shell. Rooms, listings, and the matcher come
+          next. You can run it locally with no API keys and no account.
+        </p>
+      </section>
+    </main>
+  );
+}
