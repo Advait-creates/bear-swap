@@ -1,3 +1,5 @@
+import { RoomForms } from "./room-forms";
+
 export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-6 py-16">
@@ -43,14 +45,21 @@ Cara   disc 103 → 101`}
         </p>
       </section>
 
-      <section className="mt-12" aria-labelledby="status-heading">
-        <h2 id="status-heading" className="text-lg font-semibold">
-          Where this is
+      <section className="mt-12" aria-labelledby="rooms-heading">
+        <h2 id="rooms-heading" className="text-lg font-semibold">
+          Course rooms
         </h2>
         <p className="mt-3 leading-7 text-muted">
-          This version is the app shell. Rooms, listings, and the matcher come
-          next. You can run it locally with no API keys and no account.
+          A room is one class. Name it, list the sections, and share the join
+          code. Anyone with the code can open the same roster. The seed script
+          loads two fictional CS 61B discussion rooms, Cedar (CEDAR2) and Aspen
+          (ASPEN4). The names in them are made up.
         </p>
+        <p className="mt-3 leading-7 text-muted">
+          Posting your own listing, and the matcher that picks a swap, come
+          next. You can run this locally with no API keys and no account.
+        </p>
+        <RoomForms />
       </section>
     </main>
   );
