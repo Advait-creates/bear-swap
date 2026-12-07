@@ -1,0 +1,19 @@
+export type SectionRecord = {
+  id: number;
+  label: string;
+};
+
+export type ListingRecord = {
+  id: number;
+  displayName: string;
+  have: string;
+  wants: string[];
+};
+
+export type RoomRecord = {
+  id: number;
+  name: string;
+  joinCode: string;
+  sections: SectionRecord[];
+  listings: ListingRecord[];
+};
