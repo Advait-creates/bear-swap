@@ -56,8 +56,10 @@ Cara   disc 103 → 101`}
           (ASPEN4). The names in them are made up.
         </p>
         <p className="mt-3 leading-7 text-muted">
-          Posting your own listing, and the matcher that picks a swap, come
-          next. You can run this locally with no API keys and no account.
+          Joining a room sets a session cookie. The listing API can then post,
+          edit, or withdraw the section you have. A form for that, and the
+          matcher that picks a swap, come next. You can run this locally with
+          no API keys and no account.
         </p>
         <RoomForms />
       </section>
