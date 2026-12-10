@@ -21,11 +21,19 @@ CREATE TABLE IF NOT EXISTS sections (
   UNIQUE (room_id, label)
 );
 
+CREATE TABLE IF NOT EXISTS members (
+  id INTEGER PRIMARY KEY,
+  room_id INTEGER NOT NULL REFERENCES rooms(id),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
 CREATE TABLE IF NOT EXISTS listings (
   id INTEGER PRIMARY KEY,
   room_id INTEGER NOT NULL REFERENCES rooms(id),
+  member_id INTEGER REFERENCES members(id),
   display_name TEXT NOT NULL,
   have_section_id INTEGER NOT NULL REFERENCES sections(id),
+  withdrawn_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
@@ -37,9 +45,23 @@ CREATE TABLE IF NOT EXISTS listing_wants (
 );
 
 CREATE INDEX IF NOT EXISTS sections_room_id ON sections(room_id);
+CREATE INDEX IF NOT EXISTS members_room_id ON members(room_id);
 CREATE INDEX IF NOT EXISTS listings_room_id ON listings(room_id);
 CREATE INDEX IF NOT EXISTS listing_wants_listing_id ON listing_wants(listing_id);
 `;
+
+// CREATE TABLE IF NOT EXISTS will not add columns to a database from before
+// listings had an owner. ALTER keeps that file usable.
+function migrate(db: SqliteDatabase) {
+  const columns = db.prepare("PRAGMA table_info(listings)").all() as { name: string }[];
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has("member_id")) {
+    db.exec("ALTER TABLE listings ADD COLUMN member_id INTEGER REFERENCES members(id)");
+  }
+  if (!names.has("withdrawn_at")) {
+    db.exec("ALTER TABLE listings ADD COLUMN withdrawn_at TEXT");
+  }
+}
 
 export function openDatabase(filename: string): SqliteDatabase {
   if (filename !== ":memory:") {
@@ -53,6 +75,7 @@ export function openDatabase(filename: string): SqliteDatabase {
     db.pragma("journal_mode = WAL");
   }
   db.exec(SCHEMA);
+  migrate(db);
   return db;
 }
 
