@@ -1,5 +1,6 @@
 import type { SqliteDatabase } from "./db";
-import { addListing, deleteRoom, insertRoom, type ListingInput } from "./rooms";
+import { addListing, deleteRoom, insertRoom } from "./rooms";
+import type { ListingInput } from "./types";
 
 export type Roster = {
   name: string;

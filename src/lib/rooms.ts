@@ -1,6 +1,7 @@
 import { canonicalJoinCode, generateJoinCode } from "./codes";
 import type { SqliteDatabase } from "./db";
-import type { ListingRecord, RoomRecord } from "./types";
+import { createListing, openListings } from "./listings";
+import type { ListingInput, RoomRecord } from "./types";
 
 const NAME_LIMIT = 80;
 const SECTION_LIMIT = 80;
@@ -26,15 +27,7 @@ type JoinSuccess = { ok: true; room: RoomRecord };
 export type CreateRoomResult = CreateSuccess | Failure;
 export type JoinRoomResult = JoinSuccess | Failure;
 
-export type ListingInput = {
-  displayName: string;
-  have: string;
-  wants: string[];
-};
-
 type SectionRow = { id: number; label: string };
-type ListingRow = { id: number; display_name: string; have_label: string };
-type WantRow = { listing_id: number; label: string };
 
 function cleanLabel(value: string): string {
   return value.trim();
@@ -83,47 +76,12 @@ export function loadRoom(db: SqliteDatabase, roomId: number): RoomRecord {
     .prepare<[number], SectionRow>("SELECT id, label FROM sections WHERE room_id = ? ORDER BY id")
     .all(roomId);
 
-  const listings = db
-    .prepare<[number], ListingRow>(
-      `SELECT listings.id, listings.display_name, sections.label AS have_label
-       FROM listings
-       JOIN sections ON sections.id = listings.have_section_id
-       WHERE listings.room_id = ?
-       ORDER BY listings.id`,
-    )
-    .all(roomId);
-
-  const wants = db
-    .prepare<[number], WantRow>(
-      `SELECT listing_wants.listing_id, sections.label AS label
-       FROM listing_wants
-       JOIN listings ON listings.id = listing_wants.listing_id
-       JOIN sections ON sections.id = listing_wants.section_id
-       WHERE listings.room_id = ?
-       ORDER BY listing_wants.id`,
-    )
-    .all(roomId);
-
-  const wantsByListing = new Map<number, string[]>();
-  for (const want of wants) {
-    const list = wantsByListing.get(want.listing_id);
-    if (list) list.push(want.label);
-    else wantsByListing.set(want.listing_id, [want.label]);
-  }
-
   return {
     id: room.id,
     name: room.name,
     joinCode: room.join_code,
     sections,
-    listings: listings.map(
-      (listing): ListingRecord => ({
-        id: listing.id,
-        displayName: listing.display_name,
-        have: listing.have_label,
-        wants: wantsByListing.get(listing.id) ?? [],
-      }),
-    ),
+    listings: openListings(db, roomId),
   };
 }
 
@@ -174,6 +132,22 @@ export function createRoom(
   return { ok: false, error: roomMessages.codeExhausted };
 }
 
+export function createMember(db: SqliteDatabase, roomId: number): number {
+  const info = db.prepare("INSERT INTO members (room_id) VALUES (?)").run(roomId);
+  return Number(info.lastInsertRowid);
+}
+
+export function findMember(
+  db: SqliteDatabase,
+  memberId: number,
+): { id: number; roomId: number } | null {
+  const row = db
+    .prepare<[number], { id: number; room_id: number }>("SELECT id, room_id FROM members WHERE id = ?")
+    .get(memberId);
+  if (!row) return null;
+  return { id: row.id, roomId: row.room_id };
+}
+
 export function joinRoom(db: SqliteDatabase, rawCode: string): JoinRoomResult {
   const code = canonicalJoinCode(rawCode);
   if (!code) return { ok: false, error: roomMessages.invalidCode };
@@ -184,51 +158,8 @@ export function joinRoom(db: SqliteDatabase, rawCode: string): JoinRoomResult {
 }
 
 export function addListing(db: SqliteDatabase, roomId: number, input: ListingInput): void {
-  const displayName = input.displayName.trim();
-  if (!displayName || displayName.length > NAME_LIMIT) {
-    throw new Error("A listing needs a display name of 1 to 80 characters.");
-  }
-
-  const have = input.have.trim();
-  const wants = input.wants.map(cleanLabel);
-  if (wants.length === 0 || wants.some((label) => label.length === 0)) {
-    throw new Error("A listing needs at least one section to want.");
-  }
-  if (wants.includes(have)) {
-    throw new Error(`${displayName} cannot want the section they already have.`);
-  }
-  if (new Set(wants).size !== wants.length) {
-    throw new Error("A listing names the same wanted section twice.");
-  }
-
-  const haveRow = db
-    .prepare<[number, string], { id: number }>("SELECT id FROM sections WHERE room_id = ? AND label = ?")
-    .get(roomId, have);
-  if (!haveRow) {
-    throw new Error(`Section ${JSON.stringify(have)} is not in this room.`);
-  }
-
-  const wantIds: number[] = [];
-  const findWant = db.prepare<[number, string], { id: number }>(
-    "SELECT id FROM sections WHERE room_id = ? AND label = ?",
-  );
-  for (const label of wants) {
-    const row = findWant.get(roomId, label);
-    if (!row) throw new Error(`Section ${JSON.stringify(label)} is not in this room.`);
-    wantIds.push(row.id);
-  }
-
-  const insert = db.transaction(() => {
-    const info = db
-      .prepare("INSERT INTO listings (room_id, display_name, have_section_id) VALUES (?, ?, ?)")
-      .run(roomId, displayName, haveRow.id);
-    const listingId = Number(info.lastInsertRowid);
-    const insertWant = db.prepare("INSERT INTO listing_wants (listing_id, section_id) VALUES (?, ?)");
-    for (const sectionId of wantIds) {
-      insertWant.run(listingId, sectionId);
-    }
-  });
-  insert();
+  const result = createListing(db, roomId, null, input);
+  if (!result.ok) throw new Error(result.error);
 }
 
 export function deleteRoom(db: SqliteDatabase, roomId: number): void {
@@ -238,6 +169,7 @@ export function deleteRoom(db: SqliteDatabase, roomId: number): void {
        WHERE listing_id IN (SELECT id FROM listings WHERE room_id = ?)`,
     ).run(roomId);
     db.prepare("DELETE FROM listings WHERE room_id = ?").run(roomId);
+    db.prepare("DELETE FROM members WHERE room_id = ?").run(roomId);
     db.prepare("DELETE FROM sections WHERE room_id = ?").run(roomId);
     db.prepare("DELETE FROM rooms WHERE id = ?").run(roomId);
   });

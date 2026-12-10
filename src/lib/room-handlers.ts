@@ -1,7 +1,8 @@
 import type { SqliteDatabase } from "./db";
-import { createRoom, joinRoom, roomMessages } from "./rooms";
+import { createMember, createRoom, joinRoom, roomMessages } from "./rooms";
+import { withSession } from "./session";
 
-async function readJsonObject(
+export async function readJsonObject(
   request: Request,
 ): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false; error: string }> {
   let value: unknown;
@@ -32,7 +33,11 @@ export async function handleCreateRoom(request: Request, db: SqliteDatabase): Pr
     sections: body.value.sections,
   });
   if (!result.ok) return Response.json({ error: result.error }, { status: 400 });
-  return Response.json({ room: result.room }, { status: 201 });
+  const memberId = createMember(db, result.room.id);
+  return withSession(Response.json({ room: result.room }, { status: 201 }), {
+    memberId,
+    roomId: result.room.id,
+  });
 }
 
 export async function handleJoinRoom(request: Request, db: SqliteDatabase): Promise<Response> {
@@ -48,5 +53,9 @@ export async function handleJoinRoom(request: Request, db: SqliteDatabase): Prom
     const status = result.error === roomMessages.unknownCode ? 404 : 400;
     return Response.json({ error: result.error }, { status });
   }
-  return Response.json({ room: result.room });
+  const memberId = createMember(db, result.room.id);
+  return withSession(Response.json({ room: result.room }), {
+    memberId,
+    roomId: result.room.id,
+  });
 }

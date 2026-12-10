@@ -10,6 +10,12 @@ export type ListingRecord = {
   wants: string[];
 };
 
+export type ListingInput = {
+  displayName: string;
+  have: string;
+  wants: string[];
+};
+
 export type RoomRecord = {
   id: number;
   name: string;
