@@ -1,8 +1,8 @@
 # bear-swap
 
-Students post the discussion or lab section they have and the sections they would take. Each listing is an edge in a directed graph, from the section they have to a section they want. The matcher finds 2-cycles and 3-cycles, then keeps a disjoint set so the same listing is never used in two swaps.
+Students post the discussion or lab section they have and the sections they would take. The matcher finds 2-cycles and 3-cycles among the open listings, then keeps a disjoint set so the same listing is never used in two swaps.
 
-Rooms, sections, and listings live in a local SQLite file. You can create a room, share a join code, and load two fictional CS 61B discussion rosters. The matcher that picks a disjoint set of cycles is not written yet.
+Rooms, sections, and listings live in a local SQLite file. You can create a room, share a join code, and load two fictional CS 61B discussion rosters. `POST /api/rooms/:code/match` saves the chosen cycles as proposed swaps and leaves the listings as they are.
 
 ## The problem
 
@@ -12,7 +12,7 @@ The app does not talk to CalCentral or SIS, and it does not change enrollment. A
 
 ## Cycle matching
 
-A listing is a directed edge `have → want`.
+Open listings are the nodes of a directed graph. There is an edge from A to B when B's section is one of A's wants.
 
 - A **2-cycle** is a mutual swap: A wants B's section and B wants A's.
 - A **3-cycle** is a rotation: A wants B, B wants C, and C wants A.
@@ -20,7 +20,7 @@ A listing is a directed edge `have → want`.
 
 Alice has discussion 101 and wants 102, Bob has 102 and wants 103, Cara has 103 and wants 101. That is one 3-cycle. All three move, and nobody is booked twice.
 
-The matcher is planned as a pure function with fixture tests for a 2-cycle, a 3-cycle, a graph with no cycle, and two overlapping cycles where only one can be kept. That code is not in the tree yet.
+`src/lib/matcher.ts` lists every 2-cycle and 3-cycle, then keeps the disjoint set that moves the most people. Two trades of two beat one rotation of three. When those counts match, each cycle is written starting at its smallest listing id. The cycles are sorted, and the set that comes first is kept. The same listings always produce the same proposals.
 
 ## Data model
 
@@ -30,6 +30,8 @@ The matcher is planned as a pure function with fixture tests for a 2-cycle, a 3-
 - `sections` belong to one room. The label is whatever the class calls that discussion or lab, for example `101 · Tue 9:00-10:00`.
 - `members` records someone who created or joined a room. The session cookie names that member.
 - `listings` are one person in a room: the section they have, and the sections they would take. Each wanted section is a row in `listing_wants`. A listing has to name at least one, and it cannot name the section they already have. Withdrawing one sets `withdrawn_at`. Open listings are the ones where that is still null. Listings loaded by the seed have no member, so the API will not edit them.
+- `swaps` is a proposed trade in a room. Matching inserts it with status `proposed`. It does not edit the listings in the trade, and nothing here marks a swap as finished.
+- `swap_members` is one listing in that trade, stored in cycle order. The first member is the listing with the smallest id. A listing that is already in a proposed swap is skipped on the next match, so the same listing is not proposed twice.
 
 `POST /api/rooms` with `{ "name", "sections" }` creates a room and returns it, including the join code. `POST /api/rooms/join` with `{ "code" }` returns the room, its sections, and its open listings. A malformed code is a 400. A code that matches the shape but not a room is a 404. The home page posts to the same handlers.
 
@@ -44,6 +46,10 @@ The listing routes expect that cookie. No cookie is a 401. A cookie that does no
 `PATCH /api/rooms/:code/listings/:id` takes the same JSON and replaces the listing. Only the member who posted it can do this.
 
 `POST /api/rooms/:code/listings/:id/withdraw` withdraws it. The same ownership rule applies. Withdrawing twice is a 400. An unknown room or listing id is a 404. A bad body, a bad join code, or a listing id that is not a number is a 400.
+
+`POST /api/rooms/:code/match` takes no body. It needs the same session cookie as the listing routes, and a missing, bad, or wrong-room session fails the same way. A bad join code is a 400. An unknown room is a 404.
+
+The route reads the open listings, skips any that already sit in a proposed swap, and stores the cycles the matcher picked. The response is `{ "swaps" }`, every proposed swap in the room. Each one has `id`, `status` (`"proposed"`), and `members` in cycle order. A member has `listingId`, `displayName`, and `have`. In that order, each person would take the next member's section, and the last would take the first. Calling it again returns those swaps and does not insert a second copy. If nothing forms a 2-cycle or a 3-cycle, `swaps` is empty.
 
 ## Seed
 
@@ -81,7 +87,7 @@ npm run build
 
 `npm test` runs the Vitest suite once and exits. It does not need a network. CI uses Node.js 22 and runs lint, typecheck, tests, and the production build on every push and pull request.
 
-The database file stays on the machine you ran the app on. The matcher will too. Nothing here calls a paid API.
+The database file stays on the machine you ran the app on. Matching reads and writes that same file. Nothing here calls a paid API.
 
 ## License
 

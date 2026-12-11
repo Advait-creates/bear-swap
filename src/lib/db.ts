@@ -44,10 +44,29 @@ CREATE TABLE IF NOT EXISTS listing_wants (
   UNIQUE (listing_id, section_id)
 );
 
+CREATE TABLE IF NOT EXISTS swaps (
+  id INTEGER PRIMARY KEY,
+  room_id INTEGER NOT NULL REFERENCES rooms(id),
+  status TEXT NOT NULL DEFAULT 'proposed',
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS swap_members (
+  id INTEGER PRIMARY KEY,
+  swap_id INTEGER NOT NULL REFERENCES swaps(id),
+  listing_id INTEGER NOT NULL REFERENCES listings(id),
+  position INTEGER NOT NULL,
+  UNIQUE (swap_id, listing_id),
+  UNIQUE (swap_id, position)
+);
+
 CREATE INDEX IF NOT EXISTS sections_room_id ON sections(room_id);
 CREATE INDEX IF NOT EXISTS members_room_id ON members(room_id);
 CREATE INDEX IF NOT EXISTS listings_room_id ON listings(room_id);
 CREATE INDEX IF NOT EXISTS listing_wants_listing_id ON listing_wants(listing_id);
+CREATE INDEX IF NOT EXISTS swaps_room_id ON swaps(room_id);
+CREATE INDEX IF NOT EXISTS swap_members_swap_id ON swap_members(swap_id);
+CREATE INDEX IF NOT EXISTS swap_members_listing_id ON swap_members(listing_id);
 `;
 
 // CREATE TABLE IF NOT EXISTS will not add columns to a database from before
