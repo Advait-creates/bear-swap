@@ -107,6 +107,17 @@ test("the earlier rotation wins when both directions swap the same three people"
   expect(chooseSwaps(listings)).toEqual([{ listingIds: [1, 2, 3] }]);
 });
 
+test("two listings can offer the same section", () => {
+  // 2 and 3 both have 102. Only 2 wants 101 back, so there is one trade.
+  const listings = [
+    listing(1, "101", ["102"]),
+    listing(2, "102", ["101"]),
+    listing(3, "102", ["104"]),
+  ];
+  expect(findCycles(listings)).toEqual([{ listingIds: [1, 2] }]);
+  expect(chooseSwaps(listings)).toEqual([{ listingIds: [1, 2] }]);
+});
+
 test("disjoint trades are all kept", () => {
   const listings: MatchListing[] = [];
   for (let i = 0; i < 8; i++) {

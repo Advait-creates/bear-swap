@@ -165,6 +165,11 @@ export function addListing(db: SqliteDatabase, roomId: number, input: ListingInp
 export function deleteRoom(db: SqliteDatabase, roomId: number): void {
   const remove = db.transaction(() => {
     db.prepare(
+      `DELETE FROM swap_members
+       WHERE swap_id IN (SELECT id FROM swaps WHERE room_id = ?)`,
+    ).run(roomId);
+    db.prepare("DELETE FROM swaps WHERE room_id = ?").run(roomId);
+    db.prepare(
       `DELETE FROM listing_wants
        WHERE listing_id IN (SELECT id FROM listings WHERE room_id = ?)`,
     ).run(roomId);

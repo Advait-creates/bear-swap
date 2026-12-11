@@ -174,6 +174,12 @@ test("a database created before listings had an owner still opens", () => {
     const names = columns.map((column) => column.name);
     expect(names).toContain("member_id");
     expect(names).toContain("withdrawn_at");
+
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
+      name: string;
+    }[];
+    expect(tables.map((table) => table.name)).toContain("swaps");
+    expect(tables.map((table) => table.name)).toContain("swap_members");
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });

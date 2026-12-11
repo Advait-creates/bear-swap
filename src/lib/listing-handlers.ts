@@ -22,7 +22,7 @@ type Auth =
   | { ok: true; roomId: number; memberId: number; listings: ListingRecord[] }
   | { ok: false; response: Response };
 
-function authorize(db: SqliteDatabase, request: Request, rawCode: string): Auth {
+export function authorizeRoom(db: SqliteDatabase, request: Request, rawCode: string): Auth {
   const code = canonicalJoinCode(rawCode);
   if (!code) return { ok: false, response: fail(400, roomMessages.invalidCode) };
 
@@ -89,7 +89,7 @@ export async function handleListListings(
   db: SqliteDatabase,
   code: string,
 ): Promise<Response> {
-  const auth = authorize(db, request, code);
+  const auth = authorizeRoom(db, request, code);
   if (!auth.ok) return auth.response;
   return Response.json({ listings: auth.listings });
 }
@@ -99,7 +99,7 @@ export async function handleCreateListing(
   db: SqliteDatabase,
   code: string,
 ): Promise<Response> {
-  const auth = authorize(db, request, code);
+  const auth = authorizeRoom(db, request, code);
   if (!auth.ok) return auth.response;
 
   const body = await readListingBody(request);
@@ -116,7 +116,7 @@ export async function handleUpdateListing(
   code: string,
   listingIdRaw: string,
 ): Promise<Response> {
-  const auth = authorize(db, request, code);
+  const auth = authorizeRoom(db, request, code);
   if (!auth.ok) return auth.response;
 
   const listingId = parseListingId(listingIdRaw);
@@ -136,7 +136,7 @@ export async function handleWithdrawListing(
   code: string,
   listingIdRaw: string,
 ): Promise<Response> {
-  const auth = authorize(db, request, code);
+  const auth = authorizeRoom(db, request, code);
   if (!auth.ok) return auth.response;
 
   const listingId = parseListingId(listingIdRaw);
