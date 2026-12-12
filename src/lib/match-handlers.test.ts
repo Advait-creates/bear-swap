@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "vitest";
 import { openDatabase, type SqliteDatabase } from "./db";
 import { authMessages, handleCreateListing, handleListListings, handleWithdrawListing } from "./listing-handlers";
-import { handleMatch } from "./match-handlers";
+import { handleListSwaps, handleMatch } from "./match-handlers";
 import { handleCreateRoom, handleJoinRoom } from "./room-handlers";
 import { deleteRoom, roomMessages } from "./rooms";
 import { seedDatabase } from "./seed";
@@ -257,6 +257,93 @@ test("the seeded rooms propose the same swaps on a second run", async () => {
 
   const swapCount = db.prepare("SELECT COUNT(*) AS n FROM swaps").get() as { n: number };
   expect(swapCount.n).toBe(4);
+});
+
+test("GET swaps returns names and sections, and does not insert a swap", async () => {
+  const db = freshDb();
+  const { code, cookie } = await roomWith(db, ["101", "102", "103"]);
+  const url = `http://localhost/api/rooms/${code}/swaps`;
+
+  const empty = handleListSwaps(new Request(url, { headers: { Cookie: cookie } }), db, code);
+  expect(empty.status).toBe(200);
+  expect(await empty.json()).toEqual({ swaps: [] });
+  const before = db.prepare("SELECT COUNT(*) AS n FROM swaps").get() as { n: number };
+  expect(before.n).toBe(0);
+
+  const maya = await postListing(db, code, cookie, { displayName: "Maya Chen", have: "101", wants: ["103"] });
+  const luis = await postListing(db, code, cookie, { displayName: "Luis Ortega", have: "102", wants: ["101"] });
+  const priya = await postListing(db, code, cookie, { displayName: "Priya Shah", have: "103", wants: ["102"] });
+  const matched = handleMatch(
+    new Request(`http://localhost/api/rooms/${code}/match`, { method: "POST", headers: { Cookie: cookie } }),
+    db,
+    code,
+  );
+  const proposed = (await matched.json()) as { swaps: SwapRecord[] };
+
+  const listed = handleListSwaps(new Request(url, { headers: { Cookie: cookie } }), db, code);
+  expect(listed.status).toBe(200);
+  expect(await listed.json()).toEqual({
+    swaps: [
+      {
+        id: proposed.swaps[0]?.id,
+        status: "proposed",
+        members: [
+          { listingId: maya.id, displayName: "Maya Chen", have: "101" },
+          { listingId: priya.id, displayName: "Priya Shah", have: "103" },
+          { listingId: luis.id, displayName: "Luis Ortega", have: "102" },
+        ],
+      },
+    ],
+  });
+
+  const again = handleListSwaps(new Request(url, { headers: { Cookie: cookie } }), db, code);
+  expect(await again.json()).toEqual(proposed);
+  const after = db.prepare("SELECT COUNT(*) AS n FROM swaps").get() as { n: number };
+  expect(after.n).toBe(1);
+});
+
+test("GET swaps requires this room's session", async () => {
+  const db = freshDb();
+  const { code, cookie } = await roomWith(db, ["101", "102"]);
+  const url = `http://localhost/api/rooms/${code}/swaps`;
+
+  const missing = handleListSwaps(new Request(url), db, code);
+  expect(missing.status).toBe(401);
+  expect(await missing.json()).toEqual({ error: authMessages.joinFirst });
+
+  const flipped = cookie.slice(0, -1) + (cookie.endsWith("a") ? "b" : "a");
+  const tampered = handleListSwaps(new Request(url, { headers: { Cookie: flipped } }), db, code);
+  expect(tampered.status).toBe(401);
+  expect(await tampered.json()).toEqual({ error: authMessages.badSession });
+
+  const otherRoom = await handleCreateRoom(
+    post("http://localhost/api/rooms", { name: "CS 61A", sections: ["1"] }),
+    db,
+  );
+  const other = (await otherRoom.json()) as { room: { joinCode: string } };
+  const cross = handleListSwaps(
+    new Request(`http://localhost/api/rooms/${other.room.joinCode}/swaps`, { headers: { Cookie: cookie } }),
+    db,
+    other.room.joinCode,
+  );
+  expect(cross.status).toBe(403);
+  expect(await cross.json()).toEqual({ error: authMessages.wrongRoom });
+
+  const badCode = handleListSwaps(
+    new Request("http://localhost/api/rooms/nope!/swaps", { headers: { Cookie: cookie } }),
+    db,
+    "nope!",
+  );
+  expect(badCode.status).toBe(400);
+  expect(await badCode.json()).toEqual({ error: roomMessages.invalidCode });
+
+  const missingRoom = handleListSwaps(
+    new Request("http://localhost/api/rooms/ZZZZZ2/swaps", { headers: { Cookie: cookie } }),
+    db,
+    "ZZZZZ2",
+  );
+  expect(missingRoom.status).toBe(404);
+  expect(await missingRoom.json()).toEqual({ error: roomMessages.unknownCode });
 });
 
 test("deleting a room removes the swaps that were proposed in it", async () => {
