@@ -51,6 +51,16 @@ The listing routes expect that cookie. No cookie is a 401. A cookie that does no
 
 The route reads the open listings, skips any that already sit in a proposed swap, and stores the cycles the matcher picked. The response is `{ "swaps" }`, every proposed swap in the room. Each one has `id`, `status` (`"proposed"`), and `members` in cycle order. A member has `listingId`, `displayName`, and `have`. In that order, each person would take the next member's section, and the last would take the first. Calling it again returns those swaps and does not insert a second copy. If nothing forms a 2-cycle or a 3-cycle, `swaps` is empty.
 
+`GET /api/rooms/:code/swaps` returns that same `{ "swaps" }` list. It needs the room session and does not run the matcher. A room with nothing proposed returns `{ "swaps": [] }`.
+
+## Room page
+
+Create a room or join one from the home page. That opens the room: the join code, a form for your listing, the open listings, and any proposed swaps.
+
+The form posts to the listing API. A listing you posted from this browser can be edited or withdrawn. If the API rejects the body, the message shows on the form. Other people's listings, including the ones loaded by the seed, stay read-only.
+
+Find swaps calls `POST /api/rooms/:code/match`. A mutual trade is shown as `A <-> B`. A rotation is shown as `A -> B -> C -> A`. Each card also names the section that person has and the one they would take. If nothing lines up, the page says so. Confirming or declining a swap is not on this page.
+
 ## Seed
 
 The seed is two made-up CS 61B discussion rosters. None of the names are real students.
@@ -76,7 +86,7 @@ npm run seed
 npm run dev
 ```
 
-Open http://localhost:3000. `npm run seed` is optional if you only want to create a room yourself.
+Open http://localhost:3000. Join a code or create a room, then post a listing from the room page. `npm run seed` is optional if you only want to create a room yourself.
 
 ```bash
 npm run lint
