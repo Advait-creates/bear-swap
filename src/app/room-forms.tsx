@@ -1,7 +1,9 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type { RoomRecord } from "@/lib/types";
+import { writeStoredRoom } from "./room-storage";
 
 type RoomResponse = { room?: RoomRecord; error?: string };
 
@@ -20,43 +22,22 @@ async function postJson(url: string, body: unknown): Promise<{ status: number; p
   return { status: response.status, payload };
 }
 
-function RoomDetails({ room, lead }: { room: RoomRecord; lead: string }) {
-  return (
-    <div className="mt-4 rounded-md bg-panel px-4 py-3">
-      <p className="leading-7">{lead}</p>
-      <p className="mt-2 font-mono text-xl tracking-widest">{room.joinCode}</p>
-      <h3 className="mt-4 text-base font-semibold">{room.name}</h3>
-      <ul className="mt-2 list-disc space-y-1 pl-5 leading-7">
-        {room.sections.map((section) => (
-          <li key={section.id}>{section.label}</li>
-        ))}
-      </ul>
-      {room.listings.length === 0 ? (
-        <p className="mt-3 leading-7 text-muted">Nobody has posted a listing in this room yet.</p>
-      ) : (
-        <ul className="mt-3 list-disc space-y-1 pl-5 leading-7">
-          {room.listings.map((listing) => (
-            <li key={listing.id}>
-              <span className="font-medium">{listing.displayName}</span>
-              {" has "}
-              {listing.have}
-              {", wants "}
-              {listing.wants.join(", ")}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 export function RoomForms() {
+  const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
-  const [created, setCreated] = useState<RoomRecord | null>(null);
-  const [joined, setJoined] = useState<RoomRecord | null>(null);
+
+  function openRoom(room: RoomRecord) {
+    writeStoredRoom({
+      name: room.name,
+      joinCode: room.joinCode,
+      sections: room.sections,
+      mine: [],
+    });
+    router.push(`/rooms/${room.joinCode}`);
+  }
 
   async function onCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -72,11 +53,10 @@ export function RoomForms() {
     try {
       const { payload, status } = await postJson("/api/rooms", { name, sections });
       if (status >= 400 || !payload.room) {
-        setCreated(null);
         setCreateError(payload.error ?? "Could not create the room.");
         return;
       }
-      setCreated(payload.room);
+      openRoom(payload.room);
     } catch {
       setCreateError("Could not reach the server.");
     } finally {
@@ -94,11 +74,10 @@ export function RoomForms() {
     try {
       const { payload, status } = await postJson("/api/rooms/join", { code });
       if (status >= 400 || !payload.room) {
-        setJoined(null);
         setJoinError(payload.error ?? "Could not join that room.");
         return;
       }
-      setJoined(payload.room);
+      openRoom(payload.room);
     } catch {
       setJoinError("Could not reach the server.");
     } finally {
@@ -146,7 +125,6 @@ export function RoomForms() {
             {createError}
           </p>
         ) : null}
-        {created ? <RoomDetails room={created} lead="Share this code so other people can join." /> : null}
       </form>
 
       <form onSubmit={onJoin} aria-labelledby="join-room-heading">
@@ -176,7 +154,6 @@ export function RoomForms() {
             {joinError}
           </p>
         ) : null}
-        {joined ? <RoomDetails room={joined} lead="This room is open." /> : null}
       </form>
     </div>
   );

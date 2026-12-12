@@ -6,6 +6,7 @@
   --muted: #44403c;
   --accent: #1e3a5f;
   --panel: #eceae4;
+  --danger: #9f1239;
 }
 
 @theme inline {
@@ -14,6 +15,7 @@
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-panel: var(--panel);
+  --color-danger: var(--danger);
   --font-sans: ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -25,6 +27,7 @@
     --muted: #d6d3d1;
     --accent: #93c5fd;
     --panel: #262626;
+    --danger: #fecdd3;
   }
 }
 

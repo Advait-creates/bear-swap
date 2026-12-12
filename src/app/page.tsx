@@ -56,11 +56,10 @@ Cara   disc 103 → 101`}
           (ASPEN4). The names in them are made up.
         </p>
         <p className="mt-3 leading-7 text-muted">
-          Joining a room sets a session cookie. The listing API can then post,
-          edit, or withdraw the section you have. Asking the room for a match
-          proposes a disjoint set of swaps and leaves those listings open. A
-          form for that comes next. You can run this locally with no API keys
-          and no account.
+          Joining a room sets a session cookie and opens it. From there you can
+          post, edit, or withdraw the section you have. Asking the room for a match
+          proposes a disjoint set of swaps and leaves those listings open. You can
+          run this locally with no API keys and no account.
         </p>
         <RoomForms />
       </section>
