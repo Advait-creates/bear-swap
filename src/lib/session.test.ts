@@ -58,6 +58,19 @@ test("an unset SESSION_SECRET uses the documented dev default", () => {
   expect(sessionSecret()).toBe("classroom-secret");
 });
 
+test("a production cookie is marked Secure", () => {
+  const env = process.env as { NODE_ENV?: string };
+  const previous = env.NODE_ENV;
+  env.NODE_ENV = "production";
+  try {
+    const header = sessionCookieHeader(signSession({ memberId: 1, roomId: 1 }));
+    expect(header).toContain("Secure");
+    expect(header).toContain("HttpOnly");
+  } finally {
+    env.NODE_ENV = previous;
+  }
+});
+
 test("the session cookie is httpOnly and read back from a Cookie header", () => {
   const token = signSession({ memberId: 3, roomId: 8 });
   const header = sessionCookieHeader(token);
