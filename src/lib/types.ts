@@ -24,14 +24,21 @@ export type RoomRecord = {
   listings: ListingRecord[];
 };
 
+export type SwapDecision = "pending" | "confirmed" | "declined";
+
+export type SwapStatus = "proposed" | "committed" | "declined";
+
 export type SwapMember = {
   listingId: number;
   displayName: string;
   have: string;
+  decision: SwapDecision;
+  // True when the signed-in member posted this listing.
+  yours: boolean;
 };
 
 export type SwapRecord = {
   id: number;
-  status: "proposed";
+  status: SwapStatus;
   members: SwapMember[];
 };

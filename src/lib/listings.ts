@@ -82,13 +82,26 @@ function resolveSections(
 type ListingRow = { id: number; display_name: string; have_label: string };
 type WantRow = { listing_id: number; label: string };
 
+// A committed listing stays in the table, but it is no longer an open seat.
+const OPEN_LISTING = `
+  listings.room_id = ?
+  AND listings.withdrawn_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1
+    FROM swap_members
+    JOIN swaps ON swaps.id = swap_members.swap_id
+    WHERE swap_members.listing_id = listings.id
+      AND swaps.status = 'committed'
+  )
+`;
+
 export function openListings(db: SqliteDatabase, roomId: number): ListingRecord[] {
   const listings = db
     .prepare<[number], ListingRow>(
       `SELECT listings.id, listings.display_name, sections.label AS have_label
        FROM listings
        JOIN sections ON sections.id = listings.have_section_id
-       WHERE listings.room_id = ? AND listings.withdrawn_at IS NULL
+       WHERE ${OPEN_LISTING}
        ORDER BY listings.id`,
     )
     .all(roomId);
@@ -99,7 +112,7 @@ export function openListings(db: SqliteDatabase, roomId: number): ListingRecord[
        FROM listing_wants
        JOIN listings ON listings.id = listing_wants.listing_id
        JOIN sections ON sections.id = listing_wants.section_id
-       WHERE listings.room_id = ? AND listings.withdrawn_at IS NULL
+       WHERE ${OPEN_LISTING}
        ORDER BY listing_wants.id`,
     )
     .all(roomId);
