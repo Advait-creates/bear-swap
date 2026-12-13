@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ListingRecord, SectionRecord, SwapRecord } from "@/lib/types";
 import { readStoredRoom, writeStoredRoom, type StoredRoom } from "./room-storage";
-import { SwapCards } from "./swap-cards";
+import { SwapCards, type SwapClick } from "./swap-cards";
 
 const shell = "mx-auto flex w-full max-w-2xl flex-1 flex-col px-4 py-10 sm:px-6 sm:py-16";
 
@@ -80,6 +80,8 @@ export function RoomScreen({ code }: { code: string }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [matchError, setMatchError] = useState<string | null>(null);
+  const [swapError, setSwapError] = useState<string | null>(null);
+  const [deciding, setDeciding] = useState<{ id: number; action: SwapClick } | null>(null);
   const [saving, setSaving] = useState(false);
   const [withdrawingId, setWithdrawingId] = useState<number | null>(null);
   const [matching, setMatching] = useState(false);
@@ -227,6 +229,28 @@ export function RoomScreen({ code }: { code: string }) {
       setListError("Could not reach the server.");
     } finally {
       setWithdrawingId(null);
+    }
+  }
+
+  async function onDecide(swapId: number, action: SwapClick) {
+    setDeciding({ id: swapId, action });
+    setSwapError(null);
+    try {
+      const response = await fetch(
+        `/api/rooms/${encodeURIComponent(code)}/swaps/${swapId}/${action}`,
+        { method: "POST" },
+      );
+      const payload = await readBody<{ swap?: SwapRecord }>(response);
+      if (!response.ok) {
+        setSwapError(payload.error ?? "Could not save that decision.");
+        return;
+      }
+      const reloaded = await refresh();
+      if (!reloaded) setSwapError("Saved your decision, but the room did not reload.");
+    } catch {
+      setSwapError("Could not reach the server.");
+    } finally {
+      setDeciding(null);
     }
   }
 
@@ -399,7 +423,9 @@ export function RoomScreen({ code }: { code: string }) {
         </h2>
         <p className="mt-3 leading-7 text-muted">
           Find swaps looks for two people who want each other&apos;s section, or three people who
-          can rotate. Listings stay open either way.
+          can rotate. If you are in a swap, confirm it or decline it. It goes through only when
+          everyone confirms. Declining puts those listings back up for another match, and a
+          committed listing leaves the open list.
         </p>
         <button
           type="button"
@@ -414,7 +440,17 @@ export function RoomScreen({ code }: { code: string }) {
             {matchError}
           </p>
         ) : null}
-        <SwapCards swaps={swaps} />
+        {swapError ? (
+          <p role="alert" className="mt-3 font-medium leading-7 text-danger">
+            {swapError}
+          </p>
+        ) : null}
+        <SwapCards
+          swaps={swaps}
+          busy={deciding}
+          onConfirm={(id) => void onDecide(id, "confirm")}
+          onDecline={(id) => void onDecide(id, "decline")}
+        />
       </section>
     </main>
   );

@@ -168,8 +168,8 @@ test("find swaps renders the proposals the match route returns", async () => {
             id: 1,
             status: "proposed",
             members: [
-              { listingId: 4, displayName: "Dana", have: "201" },
-              { listingId: 5, displayName: "Evan", have: "202" },
+              { listingId: 4, displayName: "Dana", have: "201", decision: "pending", yours: false },
+              { listingId: 5, displayName: "Evan", have: "202", decision: "pending", yours: false },
             ],
           },
         ],
@@ -185,4 +185,66 @@ test("find swaps renders the proposals the match route returns", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Find swaps" }));
   expect(await screen.findByText("Dana <-> Evan")).toBeDefined();
   expect(screen.queryByText("No proposed swaps yet.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Confirm Dana <-> Evan" })).toBeNull();
+});
+
+test("confirms your swap and drops a committed listing from the open list", async () => {
+  writeStoredRoom({ ...cedar, mine: [4] });
+  const dana: ListingRecord = { id: 4, displayName: "Dana", have: "201", wants: ["202"] };
+  const evan: ListingRecord = { id: 5, displayName: "Evan", have: "202", wants: ["201"] };
+  let decided = false;
+  installFetch((url, init) => {
+    const method = init?.method ?? "GET";
+    if (method === "GET" && url.endsWith("/listings")) {
+      return json(200, { listings: decided ? [] : [dana, evan] });
+    }
+    if (method === "GET" && url.endsWith("/swaps")) {
+      return json(200, {
+        swaps: [
+          {
+            id: 1,
+            status: decided ? "committed" : "proposed",
+            members: [
+              {
+                listingId: 4,
+                displayName: "Dana",
+                have: "201",
+                decision: decided ? "confirmed" : "pending",
+                yours: true,
+              },
+              {
+                listingId: 5,
+                displayName: "Evan",
+                have: "202",
+                decision: decided ? "confirmed" : "pending",
+                yours: true,
+              },
+            ],
+          },
+        ],
+      });
+    }
+    if (method === "POST" && url.endsWith("/swaps/1/confirm")) {
+      decided = true;
+      return json(200, { swap: { id: 1, status: "committed" } });
+    }
+    throw new Error(`${method} ${url}`);
+  });
+
+  render(<RoomScreen code="CEDAR2" />);
+  expect(await screen.findByRole("button", { name: "Confirm Dana <-> Evan" })).toBeDefined();
+  expect(screen.getByText("Pending")).toBeDefined();
+  expect(screen.getByRole("heading", { name: "Dana" })).toBeDefined();
+
+  fireEvent.click(screen.getByRole("button", { name: "Confirm Dana <-> Evan" }));
+
+  expect(await screen.findByText("Committed")).toBeDefined();
+  const calls = vi.mocked(fetch).mock.calls.map((call) => {
+    const [url, init] = call;
+    return `${init?.method ?? "GET"} ${String(url)}`;
+  });
+  expect(calls).toContain("POST /api/rooms/CEDAR2/swaps/1/confirm");
+  expect(screen.queryByRole("button", { name: "Confirm Dana <-> Evan" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Dana" })).toBeNull();
+  expect(screen.getByText("No open listings yet. Post the section you have.")).toBeDefined();
 });

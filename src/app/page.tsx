@@ -58,8 +58,10 @@ Cara   disc 103 → 101`}
         <p className="mt-3 leading-7 text-muted">
           Joining a room sets a session cookie and opens it. From there you can
           post, edit, or withdraw the section you have. Asking the room for a match
-          proposes a disjoint set of swaps and leaves those listings open. You can
-          run this locally with no API keys and no account.
+          proposes a disjoint set of swaps and leaves those listings open. People in
+          a swap confirm or decline it. It commits when everyone confirms, and a
+          decline puts the listings back up for another match. You can run this
+          locally with no API keys and no account.
         </p>
         <RoomForms />
       </section>

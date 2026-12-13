@@ -60,6 +60,29 @@ CREATE TABLE IF NOT EXISTS swap_members (
   UNIQUE (swap_id, position)
 );
 
+-- One confirm or decline per listing in a swap. Not the audit log:
+-- a room delete removes these with the swap.
+CREATE TABLE IF NOT EXISTS swap_decisions (
+  id INTEGER PRIMARY KEY,
+  swap_id INTEGER NOT NULL REFERENCES swaps(id),
+  listing_id INTEGER NOT NULL REFERENCES listings(id),
+  decision TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (swap_id, listing_id)
+);
+
+-- Append-only. Inserted on propose, confirm, decline, and commit.
+-- No foreign keys, so deleting a room does not delete the log.
+CREATE TABLE IF NOT EXISTS swap_events (
+  id INTEGER PRIMARY KEY,
+  room_id INTEGER NOT NULL,
+  swap_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  member_id INTEGER,
+  listing_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
 CREATE INDEX IF NOT EXISTS sections_room_id ON sections(room_id);
 CREATE INDEX IF NOT EXISTS members_room_id ON members(room_id);
 CREATE INDEX IF NOT EXISTS listings_room_id ON listings(room_id);
@@ -67,6 +90,28 @@ CREATE INDEX IF NOT EXISTS listing_wants_listing_id ON listing_wants(listing_id)
 CREATE INDEX IF NOT EXISTS swaps_room_id ON swaps(room_id);
 CREATE INDEX IF NOT EXISTS swap_members_swap_id ON swap_members(swap_id);
 CREATE INDEX IF NOT EXISTS swap_members_listing_id ON swap_members(listing_id);
+CREATE INDEX IF NOT EXISTS swap_decisions_swap_id ON swap_decisions(swap_id);
+CREATE INDEX IF NOT EXISTS swap_events_swap_id ON swap_events(swap_id);
+
+-- A swap is proposed once and committed once. A listing decides once.
+CREATE UNIQUE INDEX IF NOT EXISTS swap_events_one_propose
+  ON swap_events(swap_id) WHERE kind = 'propose';
+CREATE UNIQUE INDEX IF NOT EXISTS swap_events_one_commit
+  ON swap_events(swap_id) WHERE kind = 'commit';
+CREATE UNIQUE INDEX IF NOT EXISTS swap_events_one_decision
+  ON swap_events(swap_id, listing_id) WHERE kind IN ('confirm', 'decline');
+
+CREATE TRIGGER IF NOT EXISTS swap_events_no_update
+BEFORE UPDATE ON swap_events
+BEGIN
+  SELECT RAISE(ABORT, 'swap_events is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS swap_events_no_delete
+BEFORE DELETE ON swap_events
+BEGIN
+  SELECT RAISE(ABORT, 'swap_events is append-only');
+END;
 `;
 
 // CREATE TABLE IF NOT EXISTS will not add columns to a database from before
