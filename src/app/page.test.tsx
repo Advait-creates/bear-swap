@@ -23,4 +23,5 @@ test("explains section swaps and disjoint cycles", () => {
   expect(screen.getByText(/no api keys/i)).toBeDefined();
   expect(screen.getByRole("button", { name: "Create room" })).toBeDefined();
   expect(screen.getByRole("button", { name: "Join room" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Open Cedar demo" })).toBeDefined();
 });
