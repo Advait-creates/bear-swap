@@ -207,13 +207,9 @@ async function bootstrap(db: AppDatabase): Promise<void> {
   await db.exec(CONTACT_COLUMN);
 }
 
-async function openPglite(dataDir?: string): Promise<AppDatabase> {
-  if (dataDir) fs.mkdirSync(dataDir, { recursive: true });
-  const pglite = dataDir ? new PGlite(dataDir) : new PGlite();
-  await pglite.waitReady;
-
+function attachPglite(pglite: PGlite): AppDatabase {
   const root = wrapClient(pgliteClient(pglite), () => pglite.close(), false);
-  const db: AppDatabase = {
+  return {
     ...root,
     async transaction<T>(fn: (tx: AppDatabase) => Promise<T>) {
       return pglite.transaction(async (tx) => {
@@ -222,6 +218,43 @@ async function openPglite(dataDir?: string): Promise<AppDatabase> {
       });
     },
   };
+}
+
+// Tests open a fresh database for every case. Bootstrapping once and cloning
+// that snapshot keeps isolation, and skips a cold initdb on each open.
+let bootstrappedDump: Promise<Blob | File> | null = null;
+
+async function bootstrappedTemplate(): Promise<Blob | File> {
+  if (!bootstrappedDump) {
+    bootstrappedDump = (async () => {
+      const seed = new PGlite();
+      await seed.waitReady;
+      const db = attachPglite(seed);
+      await bootstrap(db);
+      const dump = await seed.dumpDataDir("none");
+      await seed.close();
+      return dump;
+    })().catch((error) => {
+      bootstrappedDump = null;
+      throw error;
+    });
+  }
+  return bootstrappedDump;
+}
+
+async function openPglite(dataDir?: string): Promise<AppDatabase> {
+  if (dataDir) {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const pglite = new PGlite(dataDir);
+    await pglite.waitReady;
+    const db = attachPglite(pglite);
+    await bootstrap(db);
+    return db;
+  }
+
+  const pglite = new PGlite({ loadDataDir: await bootstrappedTemplate() });
+  await pglite.waitReady;
+  const db = attachPglite(pglite);
   await bootstrap(db);
   return db;
 }
