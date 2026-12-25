@@ -5,10 +5,10 @@ type Context = { params: Promise<{ code: string }> };
 
 export async function GET(request: Request, { params }: Context) {
   const { code } = await params;
-  return handleListListings(request, getDatabase(), code);
+  return handleListListings(request, await getDatabase(), code);
 }
 
 export async function POST(request: Request, { params }: Context) {
   const { code } = await params;
-  return handleCreateListing(request, getDatabase(), code);
+  return handleCreateListing(request, await getDatabase(), code);
 }

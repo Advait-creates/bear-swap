@@ -5,5 +5,5 @@ type Context = { params: Promise<{ code: string }> };
 
 export async function POST(request: Request, { params }: Context) {
   const { code } = await params;
-  return handleMatch(request, getDatabase(), code);
+  return handleMatch(request, await getDatabase(), code);
 }

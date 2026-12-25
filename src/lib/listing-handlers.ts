@@ -1,6 +1,6 @@
 import { canonicalJoinCode } from "./codes";
-import type { SqliteDatabase } from "./db";
-import { createListing, listingMessages, updateListing, withdrawListing } from "./listings";
+import type { AppDatabase } from "./db";
+import { createListing, listingMessages, openListings, updateListing, withdrawListing } from "./listings";
 import { readJsonObject } from "./room-handlers";
 import { findMember, joinRoom, roomMessages } from "./rooms";
 import { SESSION_COOKIE, cookieValue, verifySession } from "./session";
@@ -22,11 +22,11 @@ type Auth =
   | { ok: true; roomId: number; memberId: number; listings: ListingRecord[] }
   | { ok: false; response: Response };
 
-export function authorizeRoom(db: SqliteDatabase, request: Request, rawCode: string): Auth {
+export async function authorizeRoom(db: AppDatabase, request: Request, rawCode: string): Promise<Auth> {
   const code = canonicalJoinCode(rawCode);
   if (!code) return { ok: false, response: fail(400, roomMessages.invalidCode) };
 
-  const joined = joinRoom(db, code);
+  const joined = await joinRoom(db, code);
   if (!joined.ok) {
     const status = joined.error === roomMessages.unknownCode ? 404 : 400;
     return { ok: false, response: fail(status, joined.error) };
@@ -41,12 +41,17 @@ export function authorizeRoom(db: SqliteDatabase, request: Request, rawCode: str
     return { ok: false, response: fail(403, authMessages.wrongRoom) };
   }
 
-  const member = findMember(db, session.memberId);
+  const member = await findMember(db, session.memberId);
   if (!member || member.roomId !== joined.room.id) {
     return { ok: false, response: fail(401, authMessages.badSession) };
   }
 
-  return { ok: true, roomId: joined.room.id, memberId: member.id, listings: joined.room.listings };
+  return {
+    ok: true,
+    roomId: joined.room.id,
+    memberId: member.id,
+    listings: await openListings(db, joined.room.id, member.id),
+  };
 }
 
 function parseListingId(raw: string): number | null {
@@ -62,6 +67,9 @@ function listingFromBody(
   if (typeof value.displayName !== "string") {
     return { ok: false, error: listingMessages.nameRequired };
   }
+  if (typeof value.contact !== "string") {
+    return { ok: false, error: listingMessages.contactRequired };
+  }
   if (typeof value.have !== "string") {
     return { ok: false, error: listingMessages.haveRequired };
   }
@@ -70,7 +78,12 @@ function listingFromBody(
   }
   return {
     ok: true,
-    value: { displayName: value.displayName, have: value.have, wants: value.wants },
+    value: {
+      displayName: value.displayName,
+      contact: value.contact,
+      have: value.have,
+      wants: value.wants,
+    },
   };
 }
 
@@ -86,37 +99,37 @@ async function readListingBody(
 
 export async function handleListListings(
   request: Request,
-  db: SqliteDatabase,
+  db: AppDatabase,
   code: string,
 ): Promise<Response> {
-  const auth = authorizeRoom(db, request, code);
+  const auth = await authorizeRoom(db, request, code);
   if (!auth.ok) return auth.response;
   return Response.json({ listings: auth.listings });
 }
 
 export async function handleCreateListing(
   request: Request,
-  db: SqliteDatabase,
+  db: AppDatabase,
   code: string,
 ): Promise<Response> {
-  const auth = authorizeRoom(db, request, code);
+  const auth = await authorizeRoom(db, request, code);
   if (!auth.ok) return auth.response;
 
   const body = await readListingBody(request);
   if (!body.ok) return body.response;
 
-  const result = createListing(db, auth.roomId, auth.memberId, body.value);
+  const result = await createListing(db, auth.roomId, auth.memberId, body.value);
   if (!result.ok) return fail(result.status, result.error);
   return Response.json({ listing: result.listing }, { status: 201 });
 }
 
 export async function handleUpdateListing(
   request: Request,
-  db: SqliteDatabase,
+  db: AppDatabase,
   code: string,
   listingIdRaw: string,
 ): Promise<Response> {
-  const auth = authorizeRoom(db, request, code);
+  const auth = await authorizeRoom(db, request, code);
   if (!auth.ok) return auth.response;
 
   const listingId = parseListingId(listingIdRaw);
@@ -125,24 +138,24 @@ export async function handleUpdateListing(
   const body = await readListingBody(request);
   if (!body.ok) return body.response;
 
-  const result = updateListing(db, auth.roomId, auth.memberId, listingId, body.value);
+  const result = await updateListing(db, auth.roomId, auth.memberId, listingId, body.value);
   if (!result.ok) return fail(result.status, result.error);
   return Response.json({ listing: result.listing });
 }
 
 export async function handleWithdrawListing(
   request: Request,
-  db: SqliteDatabase,
+  db: AppDatabase,
   code: string,
   listingIdRaw: string,
 ): Promise<Response> {
-  const auth = authorizeRoom(db, request, code);
+  const auth = await authorizeRoom(db, request, code);
   if (!auth.ok) return auth.response;
 
   const listingId = parseListingId(listingIdRaw);
   if (listingId === null) return fail(400, authMessages.badListingId);
 
-  const result = withdrawListing(db, auth.roomId, auth.memberId, listingId);
+  const result = await withdrawListing(db, auth.roomId, auth.memberId, listingId);
   if (!result.ok) return fail(result.status, result.error);
   return Response.json({ withdrawn: true, id: result.id });
 }

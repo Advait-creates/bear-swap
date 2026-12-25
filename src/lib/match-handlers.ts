@@ -1,15 +1,15 @@
-import type { SqliteDatabase } from "./db";
+import type { AppDatabase } from "./db";
 import { authorizeRoom } from "./listing-handlers";
 import { proposeSwaps, roomSwaps } from "./swaps";
 
-export function handleMatch(request: Request, db: SqliteDatabase, code: string): Response {
-  const auth = authorizeRoom(db, request, code);
+export async function handleMatch(request: Request, db: AppDatabase, code: string): Promise<Response> {
+  const auth = await authorizeRoom(db, request, code);
   if (!auth.ok) return auth.response;
-  return Response.json({ swaps: proposeSwaps(db, auth.roomId, auth.memberId) });
+  return Response.json({ swaps: await proposeSwaps(db, auth.roomId, auth.memberId) });
 }
 
-export function handleListSwaps(request: Request, db: SqliteDatabase, code: string): Response {
-  const auth = authorizeRoom(db, request, code);
+export async function handleListSwaps(request: Request, db: AppDatabase, code: string): Promise<Response> {
+  const auth = await authorizeRoom(db, request, code);
   if (!auth.ok) return auth.response;
-  return Response.json({ swaps: roomSwaps(db, auth.roomId, auth.memberId) });
+  return Response.json({ swaps: await roomSwaps(db, auth.roomId, auth.memberId) });
 }
