@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { afterEach, expect, test } from "vitest";
-import { openDatabase, type SqliteDatabase } from "./db";
+import { openDatabase, type AppDatabase } from "./db";
 import { authMessages, handleCreateListing, handleListListings, handleUpdateListing, handleWithdrawListing } from "./listing-handlers";
 import { listingMessages } from "./listings";
 import { handleCreateRoom, handleJoinRoom } from "./room-handlers";
@@ -9,18 +9,16 @@ import { roomMessages } from "./rooms";
 import { SESSION_COOKIE, signSession, verifySession } from "./session";
 import type { ListingRecord } from "./types";
 
-const open: SqliteDatabase[] = [];
+const open: AppDatabase[] = [];
 
-function freshDb(): SqliteDatabase {
-  const db = openDatabase(":memory:");
+async function freshDb(): Promise<AppDatabase> {
+  const db = await openDatabase();
   open.push(db);
   return db;
 }
 
-afterEach(() => {
-  for (const db of open) {
-    if (db.open) db.close();
-  }
+afterEach(async () => {
+  for (const db of open) await db.close();
   open.length = 0;
 });
 
@@ -36,7 +34,7 @@ function cookiePair(response: Response): string {
   return header.split(";")[0] ?? "";
 }
 
-async function twoMembers(db: SqliteDatabase): Promise<{ code: string; owner: string; other: string }> {
+async function twoMembers(db: AppDatabase): Promise<{ code: string; owner: string; other: string }> {
   const created = await handleCreateRoom(
     post("http://localhost/api/rooms", {
       name: "CS 61B discussions",
@@ -52,10 +50,15 @@ async function twoMembers(db: SqliteDatabase): Promise<{ code: string; owner: st
   return { code: room.room.joinCode, owner: cookiePair(created), other: cookiePair(joined) };
 }
 
-const maya = { displayName: "Maya Chen", have: "101", wants: ["102", "103"] };
+const maya = {
+  displayName: "Maya Chen",
+  contact: "maya@example.berkeley.edu",
+  have: "101",
+  wants: ["102", "103"],
+};
 
 test("posts, edits, lists, and withdraws a listing for the member who joined", async () => {
-  const db = freshDb();
+  const db = await freshDb();
   const { code, owner } = await twoMembers(db);
   const url = `http://localhost/api/rooms/${code}/listings`;
 
@@ -64,16 +67,28 @@ test("posts, edits, lists, and withdraws a listing for the member who joined", a
   const posted = (await created.json()) as { listing: ListingRecord };
   expect(posted.listing.have).toBe("101");
   expect(posted.listing.wants).toEqual(["102", "103"]);
+  expect(posted.listing.contact).toBe("maya@example.berkeley.edu");
 
   const edited = await handleUpdateListing(
-    post(`${url}/${posted.listing.id}`, { displayName: "Maya C.", have: "102", wants: ["101"] }, owner),
+    post(
+      `${url}/${posted.listing.id}`,
+      { displayName: "Maya C.", contact: "maya@example.berkeley.edu", have: "102", wants: ["101"] },
+      owner,
+    ),
     db,
     code,
     String(posted.listing.id),
   );
   expect(edited.status).toBe(200);
   expect(await edited.json()).toEqual({
-    listing: { id: posted.listing.id, displayName: "Maya C.", have: "102", wants: ["101"] },
+    listing: {
+      id: posted.listing.id,
+      displayName: "Maya C.",
+      have: "102",
+      wants: ["101"],
+      yours: true,
+      contact: "maya@example.berkeley.edu",
+    },
   });
 
   const listed = await handleListListings(
@@ -83,7 +98,16 @@ test("posts, edits, lists, and withdraws a listing for the member who joined", a
   );
   expect(listed.status).toBe(200);
   expect(await listed.json()).toEqual({
-    listings: [{ id: posted.listing.id, displayName: "Maya C.", have: "102", wants: ["101"] }],
+    listings: [
+      {
+        id: posted.listing.id,
+        displayName: "Maya C.",
+        have: "102",
+        wants: ["101"],
+        yours: true,
+        contact: "maya@example.berkeley.edu",
+      },
+    ],
   });
 
   const withdrawn = await handleWithdrawListing(
@@ -109,15 +133,16 @@ test("posts, edits, lists, and withdraws a listing for the member who joined", a
 });
 
 test("rejects listings that fail validation", async () => {
-  const db = freshDb();
+  const db = await freshDb();
   const { code, owner } = await twoMembers(db);
   const cases: { body: unknown; error: string }[] = [
-    { body: { displayName: "Maya", have: "101", wants: [] }, error: listingMessages.wantsRequired },
-    { body: { displayName: "Maya", have: "101", wants: ["101"] }, error: listingMessages.wantIsHave },
-    { body: { displayName: "Maya", have: "101", wants: ["999"] }, error: listingMessages.wantNotInRoom },
-    { body: { displayName: "Maya", have: "999", wants: ["102"] }, error: listingMessages.haveNotInRoom },
-    { body: { displayName: "Maya", have: "101", wants: "102" }, error: authMessages.wantsNotList },
-    { body: { have: "101", wants: ["102"] }, error: listingMessages.nameRequired },
+    { body: { displayName: "Maya", contact: "maya@example.berkeley.edu", have: "101", wants: [] }, error: listingMessages.wantsRequired },
+    { body: { displayName: "Maya", contact: "maya@example.berkeley.edu", have: "101", wants: ["101"] }, error: listingMessages.wantIsHave },
+    { body: { displayName: "Maya", contact: "maya@example.berkeley.edu", have: "101", wants: ["999"] }, error: listingMessages.wantNotInRoom },
+    { body: { displayName: "Maya", contact: "maya@example.berkeley.edu", have: "999", wants: ["102"] }, error: listingMessages.haveNotInRoom },
+    { body: { displayName: "Maya", contact: "maya@example.berkeley.edu", have: "101", wants: "102" }, error: authMessages.wantsNotList },
+    { body: { contact: "maya@example.berkeley.edu", have: "101", wants: ["102"] }, error: listingMessages.nameRequired },
+    { body: { displayName: "Maya", have: "101", wants: ["102"] }, error: listingMessages.contactRequired },
   ];
 
   for (const entry of cases) {
@@ -143,7 +168,7 @@ test("rejects listings that fail validation", async () => {
 });
 
 test("listing routes require this room's session", async () => {
-  const db = freshDb();
+  const db = await freshDb();
   const { code, owner } = await twoMembers(db);
   const url = `http://localhost/api/rooms/${code}/listings`;
 
@@ -189,14 +214,14 @@ test("listing routes require this room's session", async () => {
 });
 
 test("someone else in the room cannot edit or withdraw your listing", async () => {
-  const db = freshDb();
+  const db = await freshDb();
   const { code, owner, other } = await twoMembers(db);
   const url = `http://localhost/api/rooms/${code}/listings`;
   const created = await handleCreateListing(post(url, maya, owner), db, code);
   const posted = (await created.json()) as { listing: ListingRecord };
 
   const edited = await handleUpdateListing(
-    post(`${url}/${posted.listing.id}`, { displayName: "Nope", have: "103", wants: ["101"] }, other),
+    post(`${url}/${posted.listing.id}`, { displayName: "Nope", contact: "nope@example.berkeley.edu", have: "103", wants: ["101"] }, other),
     db,
     code,
     String(posted.listing.id),
@@ -216,10 +241,11 @@ test("someone else in the room cannot edit or withdraw your listing", async () =
   const stillThere = await handleListListings(new Request(url, { headers: { Cookie: other } }), db, code);
   const body = (await stillThere.json()) as { listings: ListingRecord[] };
   expect(body.listings.map((listing) => listing.id)).toEqual([posted.listing.id]);
+  expect(body.listings[0]?.contact).toBeUndefined();
 });
 
 test("unknown rooms and listings are 404s, and a bad code or id is a 400", async () => {
-  const db = freshDb();
+  const db = await freshDb();
   const { code, owner } = await twoMembers(db);
 
   const badCode = await handleListListings(

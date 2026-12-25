@@ -97,6 +97,7 @@ test("hides the buttons once you have confirmed, or the swap is finished", () =>
   expect(screen.getByText("Committed")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Confirm Dana <-> Evan" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Decline Dana <-> Evan" })).toBeNull();
+  expect(screen.queryByText("Contact the other people in this swap")).toBeNull();
   committedView.unmount();
 
   const declined = toSwap(trade, 3);

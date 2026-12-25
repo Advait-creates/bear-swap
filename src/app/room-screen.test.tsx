@@ -50,13 +50,25 @@ function installFetch(handler: (url: string, init?: RequestInit) => Response) {
   );
 }
 
-const maya: ListingRecord = { id: 7, displayName: "Maya Chen", have: "101", wants: ["102"] };
-const luis: ListingRecord = { id: 8, displayName: "Luis Ortega", have: "102", wants: ["101"] };
+const maya: ListingRecord = {
+  id: 7,
+  displayName: "Maya Chen",
+  have: "101",
+  wants: ["102"],
+  yours: true,
+  contact: "maya@example.berkeley.edu",
+};
+const luis: ListingRecord = { id: 8, displayName: "Luis Ortega", have: "102", wants: ["101"], yours: false };
+
+function enterOk() {
+  return json(200, { room: { ...cedar, id: 1, listings: [] } });
+}
 
 test("shows a validation error from the listing API", async () => {
   writeStoredRoom({ ...cedar, mine: [] });
   installFetch((url, init) => {
     const method = init?.method ?? "GET";
+    if (method === "GET" && url.endsWith("/rooms/CEDAR2")) return enterOk();
     if (method === "GET" && url.endsWith("/listings")) return json(200, { listings: [] });
     if (method === "GET" && url.endsWith("/swaps")) return json(200, { swaps: [] });
     if (method === "POST" && url.endsWith("/listings")) {
@@ -73,6 +85,9 @@ test("shows a validation error from the listing API", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: cedar.name })).toBeDefined();
 
   fireEvent.change(screen.getByLabelText("Name to show"), { target: { value: "Maya Chen" } });
+  fireEvent.change(screen.getByLabelText("Berkeley email or Discord handle"), {
+    target: { value: "maya@example.berkeley.edu" },
+  });
   fireEvent.change(screen.getByLabelText("Section you have"), { target: { value: "101" } });
   fireEvent.click(screen.getByRole("button", { name: "Post listing" }));
 
@@ -95,6 +110,7 @@ test("lets you edit and withdraw only your own listing", async () => {
   let open = true;
   installFetch((url, init) => {
     const method = init?.method ?? "GET";
+    if (method === "GET" && url.endsWith("/rooms/CEDAR2")) return enterOk();
     if (method === "GET" && url.endsWith("/listings")) {
       return json(200, { listings: open ? [maya, luis] : [luis] });
     }
@@ -130,11 +146,26 @@ test("clears the form after a listing is posted", async () => {
   let posted: ListingRecord[] = [];
   installFetch((url, init) => {
     const method = init?.method ?? "GET";
+    if (method === "GET" && url.endsWith("/rooms/CEDAR2")) return enterOk();
     if (method === "GET" && url.endsWith("/listings")) return json(200, { listings: posted });
     if (method === "GET" && url.endsWith("/swaps")) return json(200, { swaps: [] });
     if (method === "POST" && url.endsWith("/listings")) {
-      const body = JSON.parse(String(init?.body)) as { displayName: string; have: string; wants: string[] };
-      posted = [{ id: 9, displayName: body.displayName, have: body.have, wants: body.wants }];
+      const body = JSON.parse(String(init?.body)) as {
+        displayName: string;
+        contact: string;
+        have: string;
+        wants: string[];
+      };
+      posted = [
+        {
+          id: 9,
+          displayName: body.displayName,
+          have: body.have,
+          wants: body.wants,
+          yours: true,
+          contact: body.contact,
+        },
+      ];
       return json(201, { listing: posted[0] });
     }
     throw new Error(`${method} ${url}`);
@@ -144,6 +175,9 @@ test("clears the form after a listing is posted", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: cedar.name })).toBeDefined();
 
   fireEvent.change(screen.getByLabelText("Name to show"), { target: { value: "Riley Cho" } });
+  fireEvent.change(screen.getByLabelText("Berkeley email or Discord handle"), {
+    target: { value: "riley.cho@example.berkeley.edu" },
+  });
   fireEvent.change(screen.getByLabelText("Section you have"), { target: { value: "101" } });
   fireEvent.click(screen.getByLabelText("102"));
   fireEvent.click(screen.getByRole("button", { name: "Post listing" }));
@@ -159,6 +193,7 @@ test("find swaps renders the proposals the match route returns", async () => {
   writeStoredRoom({ ...cedar, mine: [] });
   installFetch((url, init) => {
     const method = init?.method ?? "GET";
+    if (method === "GET" && url.endsWith("/rooms/CEDAR2")) return enterOk();
     if (method === "GET" && url.endsWith("/swaps")) return json(200, { swaps: [] });
     if (method === "GET" && url.endsWith("/listings")) return json(200, { listings: [] });
     if (method === "POST" && url.endsWith("/match")) {
@@ -190,11 +225,12 @@ test("find swaps renders the proposals the match route returns", async () => {
 
 test("confirms your swap and drops a committed listing from the open list", async () => {
   writeStoredRoom({ ...cedar, mine: [4] });
-  const dana: ListingRecord = { id: 4, displayName: "Dana", have: "201", wants: ["202"] };
-  const evan: ListingRecord = { id: 5, displayName: "Evan", have: "202", wants: ["201"] };
+  const dana: ListingRecord = { id: 4, displayName: "Dana", have: "201", wants: ["202"], yours: true };
+  const evan: ListingRecord = { id: 5, displayName: "Evan", have: "202", wants: ["201"], yours: false };
   let decided = false;
   installFetch((url, init) => {
     const method = init?.method ?? "GET";
+    if (method === "GET" && url.endsWith("/rooms/CEDAR2")) return enterOk();
     if (method === "GET" && url.endsWith("/listings")) {
       return json(200, { listings: decided ? [] : [dana, evan] });
     }

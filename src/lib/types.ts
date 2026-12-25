@@ -8,12 +8,17 @@ export type ListingRecord = {
   displayName: string;
   have: string;
   wants: string[];
+  // True when the signed-in member posted this listing.
+  yours: boolean;
+  // Present only on your own listing, so you can edit the contact you posted.
+  contact?: string;
 };
 
 export type ListingInput = {
   displayName: string;
   have: string;
   wants: string[];
+  contact: string;
 };
 
 export type RoomRecord = {
@@ -35,6 +40,8 @@ export type SwapMember = {
   decision: SwapDecision;
   // True when the signed-in member posted this listing.
   yours: boolean;
+  // Revealed only after the swap is committed, and only to people in that cycle.
+  contact?: string;
 };
 
 export type SwapRecord = {

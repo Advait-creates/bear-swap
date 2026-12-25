@@ -1,21 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { ListingRecord, SectionRecord, SwapRecord } from "@/lib/types";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import type { ListingRecord, RoomRecord, SectionRecord, SwapRecord } from "@/lib/types";
 import { readStoredRoom, writeStoredRoom, type StoredRoom } from "./room-storage";
 import { SwapCards, type SwapClick } from "./swap-cards";
 
-const shell = "mx-auto flex w-full max-w-2xl flex-1 flex-col px-4 py-10 sm:px-6 sm:py-16";
+const shell = "mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-10 sm:px-6 sm:py-16";
 
 const primaryButton =
   "min-h-11 rounded-md bg-accent px-4 py-2 text-sm font-medium text-background focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60";
 
 const secondaryButton =
-  "min-h-11 rounded-md border border-stone-300 px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60";
+  "min-h-11 rounded-md border border-line px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60";
 
 const fieldClass =
-  "mt-2 w-full rounded-md border border-stone-300 bg-background px-3 py-2 outline-none focus-visible:border-accent";
+  "mt-2 w-full rounded-md border border-line bg-background px-3 py-2 outline-none focus-visible:border-accent";
 
 type Phase = { kind: "loading" } | { kind: "denied"; message: string } | { kind: "ready" };
 
@@ -29,6 +29,15 @@ async function readBody<T>(response: Response): Promise<T & { error?: string }> 
   } catch {
     return { error: "The server sent a response that was not JSON." } as T & { error?: string };
   }
+}
+
+async function enterRoom(code: string): Promise<{ ok: true; room: RoomRecord } | { ok: false; message: string }> {
+  const response = await fetch(`/api/rooms/${encodeURIComponent(code)}`);
+  const body = await readBody<{ room?: RoomRecord }>(response);
+  if (!response.ok || !body.room) {
+    return { ok: false, message: body.error ?? "Could not open this room." };
+  }
+  return { ok: true, room: body.room };
 }
 
 async function loadRoomData(code: string): Promise<RoomData> {
@@ -58,13 +67,19 @@ async function loadRoomData(code: string): Promise<RoomData> {
   return { ok: true, listings: listingsBody.listings, swaps: swapsBody.swaps };
 }
 
-function withMine(current: StoredRoom | null, code: string, mine: number[]): StoredRoom {
+function storedFromRoom(room: RoomRecord, mine: number[]): StoredRoom {
   return {
-    name: current?.name ?? "",
-    joinCode: current?.joinCode ?? code,
-    sections: current?.sections ?? [],
+    name: room.name,
+    joinCode: room.joinCode,
+    sections: room.sections,
     mine,
   };
+}
+
+function matchesFilter(listing: ListingRecord, query: string): boolean {
+  if (!query) return true;
+  const haystack = [listing.displayName, listing.have, ...listing.wants].join(" ").toLowerCase();
+  return haystack.includes(query);
 }
 
 export function RoomScreen({ code }: { code: string }) {
@@ -73,14 +88,17 @@ export function RoomScreen({ code }: { code: string }) {
   const [listings, setListings] = useState<ListingRecord[]>([]);
   const [swaps, setSwaps] = useState<SwapRecord[]>([]);
   const [displayName, setDisplayName] = useState("");
+  const [contact, setContact] = useState("");
   const [have, setHave] = useState("");
   const [checked, setChecked] = useState<string[]>([]);
   const [wantsText, setWantsText] = useState("");
+  const [filter, setFilter] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [matchError, setMatchError] = useState<string | null>(null);
   const [swapError, setSwapError] = useState<string | null>(null);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [deciding, setDeciding] = useState<{ id: number; action: SwapClick } | null>(null);
   const [saving, setSaving] = useState(false);
   const [withdrawingId, setWithdrawingId] = useState<number | null>(null);
@@ -110,8 +128,16 @@ export function RoomScreen({ code }: { code: string }) {
 
     async function load() {
       const stored = readStoredRoom(code);
-      if (!cancelled) setRoom(stored);
+      if (!cancelled && stored) setRoom(stored);
       try {
+        const entered = await enterRoom(code);
+        if (cancelled) return;
+        if (!entered.ok) {
+          setPhase({ kind: "denied", message: entered.message });
+          return;
+        }
+        remember(storedFromRoom(entered.room, stored?.mine ?? []));
+
         const result = await loadRoomData(code);
         if (cancelled) return;
         if (!result.ok) {
@@ -120,15 +146,8 @@ export function RoomScreen({ code }: { code: string }) {
         }
         setListings(result.listings);
         setSwaps(result.swaps);
-        if (stored) {
-          const open = new Set(result.listings.map((listing) => listing.id));
-          const mine = stored.mine.filter((id) => open.has(id));
-          if (mine.length !== stored.mine.length) {
-            const next = { ...stored, mine };
-            writeStoredRoom(next);
-            setRoom(next);
-          }
-        }
+        const mine = result.listings.filter((listing) => listing.yours).map((listing) => listing.id);
+        remember(storedFromRoom(entered.room, mine));
         setPhase({ kind: "ready" });
       } catch {
         if (!cancelled) setPhase({ kind: "denied", message: "Could not reach the server." });
@@ -150,6 +169,7 @@ export function RoomScreen({ code }: { code: string }) {
   function clearOffer() {
     setEditingId(null);
     setDisplayName("");
+    setContact("");
     setHave("");
     setChecked([]);
     setWantsText("");
@@ -159,6 +179,7 @@ export function RoomScreen({ code }: { code: string }) {
   function startEdit(listing: ListingRecord) {
     setEditingId(listing.id);
     setDisplayName(listing.displayName);
+    setContact(listing.contact ?? "");
     setHave(listing.have);
     setChecked(listing.wants);
     setWantsText(listing.wants.join("\n"));
@@ -187,16 +208,12 @@ export function RoomScreen({ code }: { code: string }) {
       const response = await fetch(url, {
         method: editing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ displayName, have, wants }),
+        body: JSON.stringify({ displayName, contact, have, wants }),
       });
       const payload = await readBody<{ listing?: ListingRecord }>(response);
       if (!response.ok || !payload.listing) {
         setFormError(payload.error ?? "Could not save the listing.");
         return;
-      }
-      if (!editing) {
-        const mine = [...new Set([...(room?.mine ?? []), payload.listing.id])];
-        remember(withMine(room, code, mine));
       }
       clearOffer();
       const reloaded = await refresh();
@@ -221,7 +238,6 @@ export function RoomScreen({ code }: { code: string }) {
         setListError(payload.error ?? "Could not withdraw that listing.");
         return;
       }
-      remember(withMine(room, code, (room?.mine ?? []).filter((id) => id !== listing.id)));
       if (editingId === listing.id) clearOffer();
       const reloaded = await refresh();
       if (!reloaded) setListError("Withdrew the listing, but the room list did not reload.");
@@ -272,6 +288,22 @@ export function RoomScreen({ code }: { code: string }) {
     }
   }
 
+  async function onCopyLink() {
+    const url = `${window.location.origin}/rooms/${encodeURIComponent(room?.joinCode || code)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+  }
+
+  const query = filter.trim().toLowerCase();
+  const visible = useMemo(
+    () => listings.filter((listing) => matchesFilter(listing, query)),
+    [listings, query],
+  );
+
   if (phase.kind === "loading") {
     return (
       <main className={shell}>
@@ -297,29 +329,46 @@ export function RoomScreen({ code }: { code: string }) {
   }
 
   const sections = room?.sections ?? [];
-  const mine = new Set(room?.mine ?? []);
   const title = room?.name ? room.name : "Room";
   const joinCode = room?.joinCode || code;
 
   return (
     <main className={shell}>
-      <p className="text-sm font-medium text-accent">bear-swap</p>
-      <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance">{title}</h1>
-      <p className="mt-4 leading-7">
-        <span className="text-muted">Join code </span>
-        <span className="font-mono text-xl tracking-widest">{joinCode}</span>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium text-accent">bear-swap</p>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance">{title}</h1>
+        </div>
+        <Link href="/" className="text-sm font-medium text-accent underline underline-offset-2">
+          Home
+        </Link>
+      </div>
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="leading-7">
+          <span className="text-muted">Join code </span>
+          <span className="font-mono text-xl tracking-widest">{joinCode}</span>
+        </p>
+        <button type="button" onClick={() => void onCopyLink()} className={`${secondaryButton} w-full sm:w-auto`}>
+          {copyState === "copied" ? "Link copied" : "Copy room link"}
+        </button>
+      </div>
+      <p className="mt-2 leading-7 text-muted">
+        Share this code or the room link with other people in the class. A new visitor can post a
+        listing as soon as the page opens.
       </p>
-      <p className="mt-2 leading-7 text-muted">Share this code with other people in the class.</p>
-      <Link href="/" className="mt-4 text-sm font-medium text-accent underline underline-offset-2">
-        Home
-      </Link>
+      {copyState === "failed" ? (
+        <p role="alert" className="mt-2 font-medium leading-7 text-danger">
+          Could not copy the link. Copy the address from the browser bar instead.
+        </p>
+      ) : null}
 
       <section className="mt-12" aria-labelledby="listing-form-heading">
         <h2 id="listing-form-heading" className="text-lg font-semibold">
           {editingId === null ? "Post a listing" : "Edit your listing"}
         </h2>
         <p className="mt-3 leading-7 text-muted">
-          Say which section you have, and which ones you would take instead.
+          Say which section you have, which ones you would take instead, and how the other people
+          should reach you after a swap commits. Your contact stays private until then.
         </p>
         <form
           ref={formRef}
@@ -337,6 +386,17 @@ export function RoomScreen({ code }: { code: string }) {
             value={displayName}
             onChange={(event) => setDisplayName(event.target.value)}
             autoComplete="nickname"
+            className={fieldClass}
+          />
+          <label className="mt-4 block text-sm font-medium" htmlFor="listing-contact">
+            Berkeley email or Discord handle
+          </label>
+          <input
+            id="listing-contact"
+            name="contact"
+            value={contact}
+            onChange={(event) => setContact(event.target.value)}
+            autoComplete="email"
             className={fieldClass}
           />
           {sections.length > 0 ? (
@@ -374,40 +434,56 @@ export function RoomScreen({ code }: { code: string }) {
       </section>
 
       <section className="mt-12" aria-labelledby="listings-heading">
-        <h2 id="listings-heading" className="text-lg font-semibold">
-          Open listings
-        </h2>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <h2 id="listings-heading" className="text-lg font-semibold">
+            Open listings
+          </h2>
+          <label className="block w-full text-sm font-medium sm:max-w-xs" htmlFor="listing-filter">
+            Filter listings
+            <input
+              id="listing-filter"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder="Name or section"
+              className={fieldClass}
+            />
+          </label>
+        </div>
         {listings.length === 0 ? (
           <p className="mt-3 leading-7 text-muted">No open listings yet. Post the section you have.</p>
+        ) : visible.length === 0 ? (
+          <p className="mt-3 leading-7 text-muted">No listings match that filter.</p>
         ) : (
           <ul className="mt-4 grid gap-3">
-            {listings.map((listing) => {
-              const owned = mine.has(listing.id);
-              return (
-                <li key={listing.id} className="rounded-md bg-panel px-4 py-3">
+            {visible.map((listing) => (
+              <li key={listing.id} className="rounded-md border border-line bg-panel px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-medium">{listing.displayName}</h3>
-                  {owned ? <p className="text-sm text-muted">Your listing</p> : null}
-                  <p className="mt-1 leading-7">Has {listing.have}</p>
-                  <p className="leading-7">Would take {listing.wants.join(", ")}</p>
-                  {owned ? (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button type="button" onClick={() => startEdit(listing)} className={secondaryButton}>
-                        Edit <span className="sr-only">{listing.displayName}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void onWithdraw(listing)}
-                        disabled={withdrawingId === listing.id}
-                        className={secondaryButton}
-                      >
-                        {withdrawingId === listing.id ? "Withdrawing..." : "Withdraw"}{" "}
-                        <span className="sr-only">{listing.displayName}</span>
-                      </button>
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
+                  {listing.yours ? <span className="badge badge-pending">Your listing</span> : null}
+                </div>
+                <p className="mt-1 leading-7">Has {listing.have}</p>
+                <p className="leading-7">Would take {listing.wants.join(", ")}</p>
+                {listing.yours && listing.contact ? (
+                  <p className="leading-7 text-muted">Your contact: {listing.contact}</p>
+                ) : null}
+                {listing.yours ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => startEdit(listing)} className={secondaryButton}>
+                      Edit <span className="sr-only">{listing.displayName}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onWithdraw(listing)}
+                      disabled={withdrawingId === listing.id}
+                      className={secondaryButton}
+                    >
+                      {withdrawingId === listing.id ? "Withdrawing..." : "Withdraw"}{" "}
+                      <span className="sr-only">{listing.displayName}</span>
+                    </button>
+                  </div>
+                ) : null}
+              </li>
+            ))}
           </ul>
         )}
         {listError ? (
@@ -425,7 +501,8 @@ export function RoomScreen({ code }: { code: string }) {
           Find swaps looks for two people who want each other&apos;s section, or three people who
           can rotate. If you are in a swap, confirm it or decline it. It goes through only when
           everyone confirms. Declining puts those listings back up for another match, and a
-          committed listing leaves the open list.
+          committed listing leaves the open list. Contact handles appear only after the swap
+          commits, and only for people in that cycle.
         </p>
         <button
           type="button"
@@ -493,7 +570,7 @@ function SectionChoices({
         <p className="mt-2 text-sm leading-6 text-muted">
           Check every section you would take. The one you already have cannot be one of them.
         </p>
-        <div className="mt-2">
+        <div className="mt-2 grid gap-1 sm:grid-cols-2">
           {sections.map((section) => (
             <label key={section.id} className="flex min-h-11 items-center gap-3 leading-6">
               <input

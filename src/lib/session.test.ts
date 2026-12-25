@@ -89,7 +89,7 @@ test("the session cookie is httpOnly and read back from a Cookie header", () => 
 });
 
 test("joining a room sets a session cookie for a new member", async () => {
-  const db = openDatabase(":memory:");
+  const db = await openDatabase();
   const created = await handleCreateRoom(
     post("http://localhost/api/rooms", { name: "CS 61B", sections: ["101", "102"] }),
     db,
@@ -112,9 +112,9 @@ test("joining a room sets a session cookie for a new member", async () => {
   expect(joinedSession?.roomId).toBe(room.room.id);
   expect(joinedSession?.memberId).not.toBe(createdSession?.memberId);
 
-  const members = db.prepare("SELECT room_id FROM members ORDER BY id").all() as { room_id: number }[];
+  const members = await db.query<{ room_id: number }>("SELECT room_id FROM members ORDER BY id");
   expect(members.map((member) => member.room_id)).toEqual([room.room.id, room.room.id]);
-  db.close();
+  await db.close();
 });
 
 function cookieRequest(setCookie: string): Request {

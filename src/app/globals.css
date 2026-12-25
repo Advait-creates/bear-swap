@@ -7,6 +7,8 @@
   --accent: #1e3a5f;
   --panel: #eceae4;
   --danger: #9f1239;
+  --ok: #14532d;
+  --line: #d6d3cd;
 }
 
 @theme inline {
@@ -16,6 +18,8 @@
   --color-accent: var(--accent);
   --color-panel: var(--panel);
   --color-danger: var(--danger);
+  --color-ok: var(--ok);
+  --color-line: var(--line);
   --font-sans: ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -28,6 +32,8 @@
     --accent: #93c5fd;
     --panel: #262626;
     --danger: #fecdd3;
+    --ok: #bbf7d0;
+    --line: #3f3f46;
   }
 }
 
@@ -35,4 +41,27 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.badge-pending {
+  color: var(--accent);
+}
+
+.badge-committed {
+  color: var(--ok);
+}
+
+.badge-declined {
+  color: var(--danger);
 }

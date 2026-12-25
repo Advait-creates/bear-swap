@@ -5,14 +5,14 @@ import { openDatabase } from "./db";
 import { createRoom, joinRoom } from "./rooms";
 import { rosters, seedDatabase } from "./seed";
 
-test("seed loads both fictional CS 61B rosters", () => {
-  const db = openDatabase(":memory:");
-  const summary = seedDatabase(db);
+test("seed loads both fictional CS 61B rosters", async () => {
+  const db = await openDatabase();
+  const summary = await seedDatabase(db);
 
   expect(summary).toEqual({ rooms: 2, sections: 9, listings: 11 });
 
   for (const roster of rosters) {
-    const joined = joinRoom(db, roster.joinCode.toLowerCase());
+    const joined = await joinRoom(db, roster.joinCode.toLowerCase());
     expect(joined.ok, roster.joinCode).toBe(true);
     if (!joined.ok) continue;
 
@@ -25,41 +25,42 @@ test("seed loads both fictional CS 61B rosters", () => {
       expect(stored?.have).toBe(listing.have);
       expect(stored?.wants).toEqual(listing.wants);
       expect(stored?.wants).not.toContain(listing.have);
+      expect(stored?.contact).toBeUndefined();
     }
   }
 
-  db.close();
+  await db.close();
 });
 
-test("seeding again replaces those rooms and leaves other rooms alone", () => {
-  const db = openDatabase(":memory:");
-  seedDatabase(db);
+test("seeding again replaces those rooms and leaves other rooms alone", async () => {
+  const db = await openDatabase();
+  await seedDatabase(db);
 
-  const extra = createRoom(db, { name: "Office hours swap", sections: ["OH A"] }, () => "FERN27");
+  const extra = await createRoom(db, { name: "Office hours swap", sections: ["OH A"] }, () => "FERN27");
   expect(extra.ok).toBe(true);
   if (!extra.ok) return;
 
-  seedDatabase(db);
+  await seedDatabase(db);
 
-  const cedar = joinRoom(db, "CEDAR2");
+  const cedar = await joinRoom(db, "CEDAR2");
   expect(cedar.ok && cedar.room.listings).toHaveLength(rosters[0].listings.length);
 
-  const stillThere = joinRoom(db, "FERN27");
+  const stillThere = await joinRoom(db, "FERN27");
   expect(stillThere.ok && stillThere.room.name).toBe("Office hours swap");
 
-  const roomCount = db.prepare("SELECT COUNT(*) AS n FROM rooms").get() as { n: number };
-  expect(roomCount.n).toBe(3);
+  const roomCount = await db.one<{ n: number }>("SELECT COUNT(*)::int AS n FROM rooms");
+  expect(roomCount?.n).toBe(3);
 
-  const listingCount = db.prepare("SELECT COUNT(*) AS n FROM listings").get() as { n: number };
-  expect(listingCount.n).toBe(11);
+  const listingCount = await db.one<{ n: number }>("SELECT COUNT(*)::int AS n FROM listings");
+  expect(listingCount?.n).toBe(11);
 
-  db.close();
+  await db.close();
 });
 
-test("an unknown code is still rejected after the seed is loaded", () => {
-  const db = openDatabase(":memory:");
-  seedDatabase(db);
-  expect(joinRoom(db, "ZZZZZ2").ok).toBe(false);
-  expect(joinRoom(db, "not-a-code").ok).toBe(false);
-  db.close();
+test("an unknown code is still rejected after the seed is loaded", async () => {
+  const db = await openDatabase();
+  await seedDatabase(db);
+  expect((await joinRoom(db, "ZZZZZ2")).ok).toBe(false);
+  expect((await joinRoom(db, "not-a-code")).ok).toBe(false);
+  await db.close();
 });

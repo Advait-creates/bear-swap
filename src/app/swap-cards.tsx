@@ -4,7 +4,7 @@ const primaryButton =
   "min-h-11 rounded-md bg-accent px-4 py-2 text-sm font-medium text-background focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60";
 
 const secondaryButton =
-  "min-h-11 rounded-md border border-stone-300 px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60";
+  "min-h-11 rounded-md border border-line px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60";
 
 export type SwapClick = "confirm" | "decline";
 
@@ -26,6 +26,12 @@ function statusLabel(status: SwapStatus): string {
   if (status === "committed") return "Committed";
   if (status === "declined") return "Declined";
   return "Pending";
+}
+
+function statusClass(status: SwapStatus): string {
+  if (status === "committed") return "badge badge-committed";
+  if (status === "declined") return "badge badge-declined";
+  return "badge badge-pending";
 }
 
 function decisionLabel(decision: SwapDecision): string | null {
@@ -57,11 +63,14 @@ function SwapCard({
     mine.every((member) => member.decision === "confirmed");
   const confirming = busy?.id === swap.id && busy.action === "confirm";
   const declining = busy?.id === swap.id && busy.action === "decline";
+  const contacts = swap.members.filter((member) => member.contact);
 
   return (
-    <article className="rounded-md bg-panel px-4 py-3" aria-label={`${title}: ${chain} (${label})`}>
-      <h3 className="text-base font-semibold">{title}</h3>
-      <p className="mt-1 text-sm font-medium">{label}</p>
+    <article className="rounded-md border border-line bg-panel px-4 py-3" aria-label={`${title}: ${chain} (${label})`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-base font-semibold">{title}</h3>
+        <span className={statusClass(swap.status)}>{label}</span>
+      </div>
       <p className="mt-2 font-mono text-sm leading-6 break-words">{chain}</p>
       <ul className="mt-3 list-disc space-y-1 pl-5 leading-7">
         {swap.members.map((member, index) => {
@@ -99,6 +108,23 @@ function SwapCard({
         </div>
       ) : null}
       {waiting ? <p className="mt-3 leading-7">You confirmed. Waiting on the others.</p> : null}
+      {swap.status === "committed" && contacts.length > 0 ? (
+        <div className="mt-4 border-t border-line pt-3">
+          <h4 className="text-sm font-semibold">Contact the other people in this swap</h4>
+          <ul className="mt-2 space-y-1 leading-7">
+            {contacts.map((member) => (
+              <li key={member.listingId}>
+                {member.displayName}: {member.contact}
+              </li>
+            ))}
+          </ul>
+          <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm leading-6 text-muted">
+            <li>Message everyone in this cycle and agree on a time to swap.</li>
+            <li>Each person drops the section they have in CalCentral, then adds the section they are taking.</li>
+            <li>Check that the new section shows on your schedule before you leave CalCentral.</li>
+          </ol>
+        </div>
+      ) : null}
     </article>
   );
 }

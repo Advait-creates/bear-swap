@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "bear-swap",
   description:
-    "Find disjoint 2- and 3-way swaps for discussion and lab sections.",
+    "Find disjoint 2- and 3-way swaps for UC Berkeley discussion and lab sections.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

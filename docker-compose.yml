@@ -4,13 +4,6 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # Compose reads SESSION_SECRET from the shell or a gitignored .env file.
-      # The fallback is the same dev default as .env.example, so a laptop demo
-      # starts. Set a long random value before you deploy.
       SESSION_SECRET: ${SESSION_SECRET:-bear-swap-dev-session-secret}
+      DATABASE_URL: ${DATABASE_URL:-}
       PORT: "3000"
-    volumes:
-      - bear-swap-data:/app/data
-
-volumes:
-  bear-swap-data:

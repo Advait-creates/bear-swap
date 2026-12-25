@@ -1,4 +1,4 @@
-import type { SqliteDatabase } from "./db";
+import type { AppDatabase } from "./db";
 import { authorizeRoom } from "./listing-handlers";
 import { confirmSwap, declineSwap, swapMessages } from "./swaps";
 
@@ -13,14 +13,14 @@ function parseSwapId(raw: string): number | null {
   return id;
 }
 
-function decide(
+async function decide(
   request: Request,
-  db: SqliteDatabase,
+  db: AppDatabase,
   code: string,
   swapIdRaw: string,
   action: "confirm" | "decline",
-): Response {
-  const auth = authorizeRoom(db, request, code);
+): Promise<Response> {
+  const auth = await authorizeRoom(db, request, code);
   if (!auth.ok) return auth.response;
 
   const swapId = parseSwapId(swapIdRaw);
@@ -28,26 +28,26 @@ function decide(
 
   const result =
     action === "confirm"
-      ? confirmSwap(db, auth.roomId, auth.memberId, swapId)
-      : declineSwap(db, auth.roomId, auth.memberId, swapId);
+      ? await confirmSwap(db, auth.roomId, auth.memberId, swapId)
+      : await declineSwap(db, auth.roomId, auth.memberId, swapId);
   if (!result.ok) return fail(result.status, result.error);
   return Response.json({ swap: result.swap });
 }
 
-export function handleConfirmSwap(
+export async function handleConfirmSwap(
   request: Request,
-  db: SqliteDatabase,
+  db: AppDatabase,
   code: string,
   swapIdRaw: string,
-): Response {
+): Promise<Response> {
   return decide(request, db, code, swapIdRaw, "confirm");
 }
 
-export function handleDeclineSwap(
+export async function handleDeclineSwap(
   request: Request,
-  db: SqliteDatabase,
+  db: AppDatabase,
   code: string,
   swapIdRaw: string,
-): Response {
+): Promise<Response> {
   return decide(request, db, code, swapIdRaw, "decline");
 }
